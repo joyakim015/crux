@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Crux</title>
+<meta name="viewport" content="width=device-width, initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-title" content="Crux">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#000);--ink:light-dark(#000,#fff);--quiet:light-dark(#5e5e5e,#a6a6a6);--line:light-dark(#d4d4d4,#333)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.45 Roboto,"Helvetica Neue",Helvetica,Arial,sans-serif;overflow:hidden;-webkit-text-size-adjust:100%}
+#app{height:100%;max-width:560px;margin:auto;display:flex;flex-direction:column}
+header,footer{flex:none;display:flex;align-items:center;justify-content:space-between;padding:4px 24px;color:var(--quiet);font-size:16px}
+footer{padding-bottom:max(10px,env(safe-area-inset-bottom,0px));display:grid;grid-template-columns:1fr auto 1fr}
+header{padding-top:max(4px,env(safe-area-inset-top,0px))}
+footer :last-child{justify-self:end;text-align:right}
+main{flex:1;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;padding:10px 24px 16px;outline:0}
+main>*{flex-shrink:0}
+button{font:inherit;color:var(--ink);background:none;border:0;padding:0;min-height:48px;min-width:48px;text-align:left;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+button:active{opacity:.55}
+button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+header button:last-child{text-align:right}
+footer button{font-size:19px}
+nav{display:flex;gap:clamp(8px,2.8vw,16px);font-size:clamp(14px,4vw,16px)}
+nav button{min-width:0;color:var(--quiet)}
+nav [aria-current]{color:var(--ink)}
+h1{font-weight:400;font-size:27px;line-height:1.22;margin:0 0 14px;text-wrap:balance}
+h1.big{font-size:32px}h1.num{font-size:clamp(52px,18vw,72px);line-height:1.08;margin:0}
+h1.end{font-size:30px;line-height:1.28}
+p{margin:0 0 14px}
+.q{color:var(--quiet);font-size:16px;margin:0 0 8px}
+.s{font-size:17px}.low{margin-top:auto;padding-top:12px}.mid{margin-block:auto}
+.src{font-size:15px;margin-bottom:0}
+.row{display:flex;width:100%;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid var(--line);padding:10px 0;min-height:52px}
+.row small{display:block;color:var(--quiet);font-size:15px;line-height:1.35}
+.row i{flex:none;font-style:normal;color:var(--quiet);font-size:15px}
+.dim span{color:var(--quiet)}
+.why{border-top:1px solid var(--line);padding-top:14px}
+.course{margin:0 0 8px;font-size:17px;line-height:1.3}.course small{display:block;color:var(--quiet);font-size:15px}
+</style>
+</head>
+<body>
+<div id="app"><main id="page"><p class="q">Loading Crux…</p></main></div>
+<script>
+{
+const $=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
+const app=document.getElementById('app'),KEY='crux-progress';
+const TABS=['concepts','thinkers','events','reading','kept'];
+let lib,by,sheets=[],tab='concepts',scrolls={};
+let P={eventId:'',step:0,day:'',todayEventId:'',finished:[],answers:{},kept:[],at:0};
+
+// ---- progress ----
+const localDay=()=>{const d=new Date();return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate()};
+const clean=o=>{const a=x=>Array.isArray(x)?[...new Set(x.filter(v=>typeof v==='string'))]:[];o=o&&typeof o==='object'?o:{};
+  return {eventId:''+(o.eventId||''),step:Math.max(0,o.step|0),day:''+(o.day||''),todayEventId:''+(o.todayEventId||''),
+    finished:a(o.finished),answers:{...(o.answers||{})},kept:a(o.kept),at:+o.at||0}};
+const after=id=>lib.events[(lib.events.findIndex(e=>e.id===id)+1)%lib.events.length];
+// on a new day a finished event gives way to the next; an unfinished one waits where it was left
+function openDay(){
+  const e=by.events[P.eventId]||lib.events[0],last=e.steps.length-1,today=localDay();
+  P.eventId=e.id;P.step=Math.min(P.step,last);
+  if(P.day===today&&by.events[P.todayEventId])return;
+  if(P.day&&P.step===last){P.eventId=after(e.id).id;P.step=0;sheets=[]}
+  P.day=today;P.todayEventId=P.eventId;
+}
+function save(){
+  P.at=Date.now();
+  try{localStorage.setItem(KEY,JSON.stringify(P))}catch{}
+}
+// coming back to the page, perhaps on a new day
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden||!lib)return;const before=P.eventId;openDay();if(before!==P.eventId){save();draw()}
+});
+
+// ---- drawing ----
+const btn=(text,fn,label)=>{const b=$('button','',text);b.type='button';b.onclick=fn;if(label)b.setAttribute('aria-label',label);return b};
+const row=(text,fn,{note,under,dim}={})=>{const b=btn('',fn);b.className='row'+(dim?' dim':'');const s=$('span','',text);if(under)s.append($('small','',under));b.append(s);if(note)b.append($('i','',note));return b};
+const open=s=>{keepScroll();sheets.push(s);draw()};
+const close=()=>{sheets.pop();draw()};
+const jump=id=>{P.eventId=id;P.step=0;sheets=[];save();draw()};
+const go=d=>{
+  const e=by.events[P.eventId],last=e.steps.length-1;
+  if(d<0){if(!P.step)return;P.step--}
+  else if(P.step>=last){P.eventId=after(e.id).id;P.step=0}
+  else{P.step++;if(P.step===last&&!P.finished.includes(e.id))P.finished.push(e.id)}
+  save();draw();
+};
+const where=()=>{const s=sheets.at(-1);return s?.kind==='index'?'index-'+tab:null};
+function keepScroll(){const w=where(),m=app.querySelector('main');if(w&&m)scrolls[w]=m.scrollTop}
+const put=(m,...n)=>n.forEach(x=>x&&m.append(x));
+const opens={concepts:'concept',thinkers:'thinker',readings:'reading'};
+
+function stepBody(m,s,e){
+  if(s.label)put(m,$('p','q',s.label));
+  const title=c=>$('h1',c,s.title),low=()=>{const d=$('div','low');m.append(d);return d};
+  const source=()=>s.source&&low().append($('p','q src',s.source));
+  if(s.kind==='event'){put(m,title('big'),$('p','',s.body));source()}
+  if(s.kind==='text'){put(m,title(),$('p','',s.body));const d=low();(s.concepts||[]).forEach(id=>d.append(row(by.concepts[id].name,()=>open({kind:'concept',id}),{note:'+'})))}
+  if(s.kind==='measure'){put(m,title('num'),$('p','q',s.unit),$('p','',s.body));source()}
+  if(s.kind==='positions'){put(m,title());s.thinkers.forEach(id=>{const t=by.thinkers[id];m.append(row(t.position,()=>open({kind:'thinker',id}),{note:'+',under:t.name}))})}
+  if(s.kind==='question'){
+    const c=P.answers[e.id],done=c!=null;put(m,title());
+    s.options.forEach((o,i)=>m.append(row(o,()=>{if(!done){P.answers[e.id]=i;save();draw(true)}},{note:done?(i===s.answer?'strongest':i===c?'your answer':''):'',dim:done&&i!==s.answer})));
+    const w=$('div');w.setAttribute('aria-live','polite');if(done)w.append($('p','s why',s.explanation));m.append(w);
+  }
+  if(s.kind==='bridge'){
+    const d=$('div','mid');d.append($('h1','end',s.title),$('p','q','next: '+after(e.id).place));m.append(d);
+    m.append(row('further reading',()=>open({kind:'list',id:e.id}),{note:'+'}));
+  }
+}
+function appears(m,ids){put(m,$('p','q',"appears in"));ids.forEach(id=>m.append(row(by.events[id].name,()=>jump(id),{note:by.events[id].year})))}
+function pageBody(m,s){
+  const x=s.kind==='list'?by.events[s.id]:by[s.kind+'s'][s.id];
+  if(s.kind==='concept'){put(m,$('h1','',x.name),$('p','q',x.origin),$('p','',x.text));appears(m,x.events)}
+  if(s.kind==='thinker')put(m,$('h1','',x.name),$('p','q',x.work),$('p','',x.claim),$('p','q','rests on'),$('p','s',x.basis),$('p','q','open to challenge'),$('p','s',x.challenge));
+  if(s.kind==='list'){put(m,$('p','q','further reading · '+x.name));x.readings.forEach(id=>m.append(readingRow(by.readings[id])))}
+  if(s.kind==='reading'){
+    put(m,$('h1','',x.title),$('p','q',x.author+', '+x.year+' · '+x.kind),$('p','',x.note));
+    if(x.publisher)put(m,$('p','q','published by'),$('p','s',x.publisher));
+    else{put(m,$('p','q','on the reading list of'));x.lists.forEach(l=>{const p=$('p','course',l.course);p.append($('small','',l.detail));m.append(p)})}
+    appears(m,x.events);
+  }
+}
+const readingRow=r=>row(r.title,()=>open({kind:'reading',id:r.id}),{note:r.level,under:r.author+', '+r.year});
+const az=(list,k)=>[...list].sort((a,b)=>a[k].localeCompare(b[k],'en',{sensitivity:'base'}));
+function indexBody(m){
+  if(tab==='concepts')az(lib.concepts,'name').forEach(c=>m.append(row(c.name,()=>open({kind:'concept',id:c.id}))));
+  if(tab==='thinkers')az(lib.thinkers,'name').forEach(t=>m.append(row(t.name,()=>open({kind:'thinker',id:t.id}),{under:t.work})));
+  if(tab==='events')lib.events.forEach(e=>m.append(row(e.name,()=>jump(e.id),{note:P.finished.includes(e.id)?'read':e.year})));
+  if(tab==='reading')az(lib.readings,'author').forEach(r=>m.append(readingRow(r)));
+  if(tab==='kept'){
+    const rows=P.kept.map(k=>{const [kind,id]=k.split(':'),x=by[kind+'s']?.[id];return x&&row(x.name||x.title,()=>open({kind,id}))}).filter(Boolean);
+    rows.length?m.append(...rows):m.append($('p','q','Nothing kept yet. Open a concept, a thinker or a reading and tap keep.'));
+  }
+}
+function draw(stay){
+  const s=sheets.at(-1),e=by.events[P.eventId],h=$('header'),m=$('main'),f=[];m.id='page';m.tabIndex=-1;
+  if(!s){
+    h.append($('span','',(e.id===P.todayEventId?'today · ':'')+e.place),btn('index',()=>open({kind:'index'})));
+    stepBody(m,e.steps[P.step],e);
+    const last=P.step===e.steps.length-1,foot=$('footer');
+    foot.append(P.step?btn('back',()=>go(-1)):$('span'),$('span','',(P.step+1)+' of '+e.steps.length),btn(last?'go on':'next',()=>go(1)));f.push(foot);
+  }else if(s.kind==='index'){
+    const n=$('nav');TABS.forEach(t=>{const b=btn(t,()=>{keepScroll();tab=t;draw()});if(t===tab)b.setAttribute('aria-current','page');n.append(b)});
+    h.append(n,btn('close',close));indexBody(m);
+  }else{
+    h.append(btn('back',close));
+    if(s.kind!=='list'){const k=s.kind+':'+s.id,on=P.kept.includes(k);
+      h.append(btn(on?'kept':'keep',()=>{P.kept=on?P.kept.filter(x=>x!==k):[...P.kept,k];save();draw(true)}))}
+    pageBody(m,s);
+  }
+  const old=app.querySelector('main')?.scrollTop||0;
+  app.replaceChildren(h,m,...f);
+  m.scrollTop=stay===true?old:scrolls[where()]||0;
+  if(stay!==true)m.focus({preventScroll:true});
+}
+addEventListener('keydown',ev=>{
+  if(!lib||ev.metaKey||ev.ctrlKey||ev.altKey)return;
+  if(ev.key==='Escape'&&sheets.length)close();
+  if(!sheets.length&&ev.key==='ArrowRight')go(1);
+  if(!sheets.length&&ev.key==='ArrowLeft')go(-1);
+});
+let sx,sy;
+app.addEventListener('touchstart',t=>{sx=t.touches.length===1?t.touches[0].clientX:null;sy=t.touches[0].clientY},{passive:true});
+app.addEventListener('touchend',t=>{
+  if(!lib||sheets.length||sx==null)return;const c=t.changedTouches[0],dx=c.clientX-sx,dy=c.clientY-sy;
+  if(Math.abs(dx)>60&&Math.abs(dx)>2*Math.abs(dy))go(dx<0?1:-1);
+},{passive:true});
+
+navigator.serviceWorker?.register('sw.js').catch(()=>{});
+fetch('content.json').then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{
+  lib=j;by=Object.fromEntries(['events','concepts','thinkers','readings'].map(k=>[k,Object.fromEntries(j[k].map(x=>[x.id,x]))]));
+  try{P=clean(JSON.parse(localStorage.getItem(KEY)))}catch{}
+  openDay();draw();navigator.storage?.persist?.().catch(()=>{});
+}).catch(()=>{const m=app.querySelector('main');m.replaceChildren($('p','','Crux could not load its content.'),btn('try again',()=>location.reload()))});
+}
+</script>
+</body>
+</html>
